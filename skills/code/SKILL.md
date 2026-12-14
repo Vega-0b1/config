@@ -33,8 +33,8 @@ R7. IF resolving the active track to a file, file extension, or run command THEN
 
 | Track | Argument | ACTIVE DECK | Extension | Run command (from the scratchpad copy) |
 |---|---|---|---|---|
-| LEET | `leet` | `decks/c.md` | `.cpp` | `g++ -std=c++17 -Wall -Wextra -o prog FILE && ./prog` |
-| CLRS | `clrs` | `CLRS.md` | `.cpp` | `g++ -std=c++17 -Wall -Wextra -o prog FILE && ./prog` |
+| LEET | `leet` | `decks/c.md` | `.cpp` | `g++ -std=c++20 -Wall -Wextra -o prog FILE && ./prog` |
+| CLRS | `clrs` | `CLRS.md` | `.cpp` | `g++ -std=c++20 -Wall -Wextra -o prog FILE && ./prog` |
 
 R8. IF the user asks which track is active THEN state the track and the ACTIVE DECK in one line.
 R9. IF the ACTIVE DECK file does not exist THEN stop, name the missing file, and ask how to proceed.

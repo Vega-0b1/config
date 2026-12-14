@@ -46,11 +46,12 @@ R8. IF the inputs are ready THEN copy them with `rsync -a --mkpath <local>/in/ H
 
 R9. IF the inputs are copied THEN start the job with `ssh HOST 'J/bin/run-job <id> <command...>'`, where `<command>` runs from `J/runs/<id>/` with the venv first on PATH.
      // Example: `ssh HOST '~/jobs/bin/run-job 20261018-film-ocr python -I in/ocr.py in/frames out/ocr.tsv'`.
+     // Commentary: run-job starts the job with `systemd-run --user` as the transient unit `job-<id>.service`. HOST's logind sets `KillUserProcesses=True`, which kills every process left in an SSH session's cgroup at logout, `setsid nohup` included; a user unit sits outside that cgroup and survives.
 R10. IF the job is started THEN watch it with a Monitor (`timeout_ms` 1800000) that every 30 seconds reads `tail -1 log.txt` and `status` over SSH, prints a line only when either changes, and exits when `status` is no longer `running`.
 R10a. IF the Monitor expires AND `status` is still `running` THEN re-arm it.
 R10b. IF the user asks how long the job will take THEN answer from the latest progress line. IF there is no progress line yet THEN say so.
 R11. IF the user asks to cancel a job THEN send `kill -- -"$(cat J/runs/<id>/pid)"; echo "exit cancelled" > J/runs/<id>/status` under R1a.
-     // Commentary: run-job starts each job with setsid, so `pid` is also the process group id and the negative kill stops the job's children too.
+     // Commentary: `pid` is the main process of the job's `job-<id>.service` unit, which systemd starts as a session and process group leader, so `pid` is also the process group id and the negative kill stops the job's children too.
 
 ## Collecting
 

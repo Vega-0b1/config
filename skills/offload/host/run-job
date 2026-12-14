@@ -1,16 +1,32 @@
 #!/bin/sh
 # Usage: run-job <id> <command...>
 # Runs <command> detached inside runs/<id>/ with the jobs venv first on PATH.
+# The job runs as the transient user unit job-<id>.service, outside the SSH session's
+# cgroup, so logind's KillUserProcesses does not kill it when the SSH session ends.
 # Writes runs/<id>/log.txt (stdout+stderr), pid (also the process group id), and status ("running" or "exit <code>").
 set -eu
 J="$HOME/jobs"
 [ $# -ge 2 ] || { echo "usage: run-job <id> <command...>" >&2; exit 2; }
 id=$1; shift
+case $id in
+  ''|*[!a-z0-9-]*) echo "run-job: id must be lowercase letters, digits and hyphens" >&2; exit 2 ;;
+esac
+command -v systemd-run >/dev/null 2>&1 || { echo "run-job: systemd-run not found" >&2; exit 1; }
 d=$J/runs/$id
+unit=job-$id
 mkdir -p "$d/in" "$d/out"
-[ "$(cat "$d/status" 2>/dev/null)" = running ] && { echo "job $id already running" >&2; exit 1; }
+if systemctl --user is-active --quiet "$unit.service"; then
+  echo "job $id already running" >&2; exit 1
+fi
+rm -f "$d/pid"
 echo running > "$d/status"
-cd "$d"
-setsid nohup sh -c 'PATH="$0/venv/bin:$PATH"; export PATH; "$@" > log.txt 2>&1; echo "exit $?" > status' "$J" "$@" >/dev/null 2>&1 &
-echo $! > pid
-echo "started $id (pid $(cat pid))"
+if ! systemd-run --user --quiet --collect --unit="$unit" --working-directory="$d" \
+     --setenv=PATH="$J/venv/bin:$PATH" --expand-environment=no \
+     sh -c 'echo "$$" > pid; "$@" > log.txt 2>&1; echo "exit $?" > status' sh "$@"; then
+  echo "exit 125" > "$d/status"
+  echo "run-job: systemd-run could not start $unit" >&2; exit 1
+fi
+n=0
+while [ ! -s "$d/pid" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+[ -s "$d/pid" ] || { echo "run-job: $unit started but wrote no pid" >&2; exit 1; }
+echo "started $id (pid $(cat "$d/pid"))"

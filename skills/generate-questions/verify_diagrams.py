@@ -88,8 +88,10 @@ def figure_record(root: Path, reference: str) -> dict[str, str]:
         for key in ('Page', 'DPI'):
             if re.fullmatch(r'[1-9][0-9]*', required(record, key)) is None:
                 raise ValueError(f'{key} must be a positive integer')
+    elif source.suffix.lower() == '.svg':
+        local_file(root, required(record, 'Generator'))
     else:
-        raise ValueError('figure Source must be a PDF or EPUB')
+        raise ValueError('figure Source must be a PDF, EPUB, or drawn SVG')
     required(record, 'Description')
     return record
 
@@ -109,6 +111,12 @@ def check_image(root: Path, value: str, record: Mapping[str, str], stage: str) -
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError(f'{stage} image changed since visual verification: {path}')
     source = local_file(root, required(record, 'Source'))
+    if source.suffix.lower() == '.svg':
+        if not raw.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise ValueError(f'{stage} drawn image is not a PNG: {path}')
+        if hashlib.sha256(source.read_bytes()).hexdigest() != required(record, f'{stage} source SHA256'):
+            raise ValueError(f'{stage} SVG source changed since visual verification: {source}')
+        return
     if zipfile.is_zipfile(source):
         if not (raw.startswith(b'\x89PNG\r\n\x1a\n') or raw.startswith(b'\xff\xd8\xff')):
             raise ValueError(f'{stage} EPUB display image must be PNG or JPEG')

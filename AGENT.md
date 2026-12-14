@@ -52,6 +52,27 @@ O5. IF the job's inputs contain credentials, keys, or tokens THEN run it locally
 O5a. IF O2 or O5 conflicts with an instruction to offload a job THEN O2 and O5 override that instruction, including an explicit offload request.
 O6. IF any condition not covered by O1–O5 arises THEN stop, describe the situation to the user, and ask how to proceed. Do not improvise.
 
+## NAS (TrueNAS)
+
+- **Host**: TrueNAS 25.10.8 (Goldeye), hostname `truenas`, reached as `truenas_admin@truenas.local`. Key-based SSH from this machine (`~/.ssh/id_ed25519`); verified 2026-12-06
+- **Wrong logins**: `jcvega@` and `admin@` are rejected; host name `truenas-scale` times out
+- **Admin API**: `midclt call <method>` runs as `truenas_admin` without sudo (`app.query`, `app.config`, `app.update`, `docker.config`, `pool.dataset.*`, `cronjob.*`); sudo asks for a password
+- **Docker**: `truenas_admin` cannot reach `/var/run/docker.sock` without sudo; `docker ps` fails
+- **Pools**: `nvme_apps` (single 256 GB NVMe, no redundancy; the apps pool since 2026-12-06), `Raid_1_Storage` (mirror of two 8 TB ST8000DM004 SMR drives; media and backups; DEGRADED on 2026-12-06, `sda` "too many errors"), `boot-pool` (1 TB WD `sdc`, OS only)
+- **TrueNAS apps** (2026-12-06): `plex`, `jellyfin`, `nextcloud`, `tailscale`, `dockge`. Apps storage is `nvme_apps/ix-apps`, mounted at `/mnt/.ix-apps`; ixVolumes are under `/mnt/.ix-apps/app_mounts/<app>/` (Plex config, Nextcloud data and database, Tailscale state)
+- **Dockge stacks**: `/mnt/nvme_apps/appdata/configs/dockge/<stack>/compose.yaml` (stacks on 2026-12-06: `tinymediamanager`, `qbit`); root-owned, not writable by `truenas_admin`
+- **App data**: `/mnt/nvme_apps/appdata/configs/<app>/` (`jellyfin`, `nextcloud`, `qbittorrent`, `qbittorrent2`, `gluetun`) and `/mnt/nvme_apps/appdata/tinymediamanager` → container `/data`
+- **Stale copies**: `/mnt/Raid_1_Storage/apps/configs/` and `/mnt/Raid_1_Storage/apps/tinymediamanager/` are pre-migration originals; no app reads them
+- **Media**: `/mnt/Raid_1_Storage/jellyfin/` (`downloads`, `incomplete`, `rips`) and `/mnt/Raid_1_Storage/plex/` (`movies`, `shows`, `music`, `photos`)
+- **Backups** (nightly, NVMe → RAID): 03:00 cron job exports the TrueNAS config to `/mnt/Raid_1_Storage/backups/truenas-config/` (root-only, keeps 14); 03:15 snapshot task plus replication task "appdata to RAID" copies `nvme_apps/appdata` to `Raid_1_Storage/backups/appdata`; 03:30 cron job runs `docker.backup_to_pool Raid_1_Storage`, which lands in `Raid_1_Storage/ix-apps` (a backup, not live storage) and stops the apps briefly
+- **File owner**: app files are owned by `jcvega` (UID/GID 3000), matching the stacks' `USER_ID`/`GROUP_ID`
+
+N1. IF a task concerns the NAS, TrueNAS, Dockge, or an app stack on it THEN connect with `ssh -o BatchMode=yes truenas_admin@truenas.local`.
+N2. IF container state is needed AND sudo is unavailable THEN inspect the stack's compose file, app data directory, logs, and `ss -tln` instead of `docker`.
+N3. IF a compose file or `.env` contains a password, key, or token THEN do not repeat its value in chat.
+N4. IF SSH as `truenas_admin@truenas.local` fails THEN stop, report the error, and ask the user. Do not try other users or hosts.
+N5. IF any condition not covered by N1–N4 arises THEN stop, describe the situation to the user, and ask how to proceed. Do not improvise.
+
 ## Response Style
 
 R0. A rule range written "Rx–Ry" includes every lettered sub-rule inside it: "R1–R7" covers R1a, R1b, R2a, R2b and the rest.
@@ -115,6 +136,10 @@ R14. IF any condition not covered by R1–R13 arises THEN stop, describe the sit
 Source precedence: scraped dumps → official documentation → model knowledge.
 
 R1. IF answering a factual question about a tool, OS, language, or library THEN check `~/edu/zStore/scrapes/` for a dump covering that topic before consulting any other source.
+R1a. IF the working directory's project targets an STM32 microcontroller OR the user's message concerns STM32, cortex-debug, or OpenOCD THEN read `~/repos/config/stm32.md` AND treat the dumps it lists as available dumps.
+R1b. IF the working directory's project targets an ESP32 microcontroller OR the user's message concerns ESP32 THEN read `~/repos/config/esp32.md` AND treat the dumps it lists as available dumps.
+R1c. IF R1a applies OR R1b applies OR the working directory is inside `~/edu/zStore/radio` OR the user's message concerns the oscilloscope THEN read `~/repos/config/dho804.md` AND treat the dumps it lists as available dumps.
+     // Commentary: the microcontroller and oscilloscope dump lists stay out of context in sessions that do not concern them.
 R2. IF a relevant dump exists THEN find the page covering the topic in the dump's CONTENTS index with `grep -n 'PAGE' DUMP`; each index line reads `START END PAGE`.
      // Example: `grep -n 'vector/empty' ~/edu/zStore/scrapes/cppreference_cpp.txt` → `798:  402604   403075  cpp/container/vector/empty`
 R2a. IF the page spans 100 lines or fewer THEN print it whole with `sed -n 'START,ENDp' DUMP`.
@@ -129,7 +154,7 @@ R3. IF no relevant dump exists THEN consult official documentation before answer
 R4. IF a dump was consulted AND does not contain the answer THEN consult official documentation before answering.
 R5. IF a dump documents an older version than the one installed THEN treat the dump as stale and verify against official documentation.
 R6. IF neither a dump nor official documentation yields the answer THEN say so explicitly. Do not state a model-knowledge answer as fact.
-R7. IF answering from model knowledge THEN label it inline as unverified model knowledge AND state a rough confidence level.
+R7. IF answering from model knowledge AND R1–R4 have been completed without an answer THEN label it inline as unverified model knowledge AND state a rough confidence level.
      // Commentary: The dumps are static, local, and greppable. Model recall is a probability distribution over text that may never have existed. Prefer the file on disk.
 R8. IF an answer rests on inference or incomplete information THEN disclose a rough confidence level inline (e.g., "~60% confident").
      // Example: "~60% confident — verify against the relevant official documentation."
@@ -148,19 +173,7 @@ R12. IF any condition not covered by R1–R11 arises THEN stop, describe the sit
 - `kde_config_keys.txt` — 47 KDE `.kcfg` schemas: the underlying KDE key, group, type and default, for `configFile` writes. **Absence of a key only means something if its group is declared in the dump** — an undeclared group means "not covered," not "does not exist," and grepping the package instead gives false positives
 - `nvim_plugins_docs.txt` — Neovim plugin docs (matches the configured plugin set)
 - `iced_docs.txt` — Iced (Rust GUI) docs, 287 pages, scraped 2026-09-09
-- `cortex_debug_docs.txt` — cortex-debug launch.json attribute schema (embedded/STM32 debugging)
-- `stm32f4_hal.txt` — 2,468 HAL functions with `@param` valid-value lists, from the on-disk F4 firmware
-- `openocd_manual.txt` — OpenOCD User's Guide, generated from the installed 0.12.0
-- `stm32cube_getting_started.txt` — UM1730, extracted from the local PDF; one dump page per PDF page
-- `esp32_doit_devkit_v1.txt` — DOIT ESP32 DevKit V1 board page from espboards.dev (third-party), scraped 2026-10-28: the 30-pin header order (physical pin → GPIO), boot/strapping guidance per pin, board power and USB-serial notes. The only source for the header layout; chip-level facts belong to the Espressif datasheets
-- `esp32_datasheet.txt` — ESP32 Series Datasheet v5.3 (Espressif), scraped 2026-10-28; one dump page per PDF page. Authoritative for chip pin functions, strapping pins, electrical limits and peripherals
-- `esp32_wroom32_datasheet.txt` — ESP32-WROOM-32 module datasheet v3.8 (Espressif), scraped 2026-10-28; one dump page per PDF page. Module pin definitions, electrical characteristics, reference schematics
-- `klipper_docs.txt` — Klipper docs (56 pages) pinned to commit `386fde4f` of pellcorp's fork, the exact build the K1C runs, scraped 2026-11-01. Config Reference (`[printer]` limits, `square_corner_velocity`, `minimum_cruise_ratio`), Kinematics, input shaper, pressure advance, G-Codes, bed mesh
-- `orcaslicer_wiki.txt` — OrcaSlicer wiki (114 pages), scraped 2026-11-01: print, printer and material settings, plus the calibration guides. The wiki is unversioned, so it documents wiki HEAD, not the installed 2.4.2
-- `simpleaf_wiki.txt` — SimpleAF (pellcorp) installer wiki (115 pages, docs + snippets), scraped 2026-11-01: K1-series setup, `pellcorp-overrides`, probe pages, slicer settings
-- `cartographer_docs.txt` — Cartographer probe docs (53 pages), scraped 2026-11-01: touch and scan calibration, z offset, K1-specific install, configuration and macro reference. `archive/` (classic/RP2040-era) excluded
-- `freecad_api.txt` — FreeCAD Python API, generated 2026-10-02 by `freecadcmd` from the installed 1.0.0: one page per class (`Part.Face`, `Sketcher.Constraint`) and one `type <TypeId>` page per document object listing its properties (`type PartDesign::Pad`). Authoritative for signatures
-- `freecad_wiki.txt` — FreeCAD wiki scripting tutorials and worked examples (89 pages). Its API pages self-declare outdated (2018–2019); use them for examples, not signatures
+- `truenas_docs.txt` — TrueNAS SCALE 25.04 official docs (matches the NAS's TrueNAS-25.04.2.5), 247 pages, scraped 2026-12-06: getting started (install, migrate), tutorials (storage, replication, boot environments, system config), UI reference (Apps screens, boot screens), plus apps.truenas.com guides (app storage, managing installed apps, deploy-plex/jellyfin/nextcloud/tailscale; unversioned current). Page names are the URL's last segment, so section index pages repeat (`storage`, `apps`); tell them apart by the `(source: URL)` line
 - `cppreference_c.txt` — C language and standard library; offline snapshot 2025-02-09; 627 indexed pages
 - `cppreference_cpp.txt` — C++ language and standard library; offline snapshot 2025-02-09; 6,011 indexed pages
 - `gcc_manual.txt` — GCC 14.2.0 compiler and preprocessor manuals; 526 indexed pages
@@ -179,6 +192,11 @@ R12. IF any condition not covered by R1–R11 arises THEN stop, describe the sit
 - `rust_nomicon.txt` — Rust 1.85.1 Rustonomicon: unsafe Rust; 64 indexed pages
 - `rust_editions.txt` — Rust 1.85.1 Rust Edition Guide; 55 indexed pages
 - `rust_errors.txt` — Rust 1.85.1 Rust compiler error-code explanations; 515 indexed pages
+
+- `kotlin_docs.txt` — Official Kotlin language, collections, Java interoperability, Gradle, coroutines and Flow guides; 96 indexed pages, scraped 2026-11-25; unversioned current documentation
+- `android_compose.txt` — Official Jetpack Compose UI, state, layouts, components, accessibility, performance and testing guides; 313 indexed pages, scraped 2026-11-25; unversioned current documentation
+- `android_architecture.txt` — Official Android architecture, lifecycle, ViewModel, navigation, resources, manifest and dependency injection guides; 181 indexed pages, scraped 2026-11-25; unversioned current documentation
+- `android_build.txt` — Official Android Gradle build, dependencies, SDK configuration, signing and packaging guides; 50 indexed pages, scraped 2026-11-25; unversioned current documentation
 
 ### Regenerating
 

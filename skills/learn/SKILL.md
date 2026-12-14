@@ -1,6 +1,6 @@
 ---
 name: learn
-description: 'Deliver pre-generated questions for `/learn chapter1` or a lecture deck such as `/learn lec13`. Questions arrive one at a time with a Teach block paired to each question; `next` reveals the stored answer and advances. Supports a start argument, and `/learn chapter1 problems` or `/learn lec13 problems` delivers the chapter's or deck's computational problems. Does not generate or grade questions.'
+description: 'Deliver pre-generated questions for `/learn chapter1` or a lecture deck such as `/learn lec13`. Questions arrive one at a time with a Teach block paired to each question; `next` reveals the stored answer and advances. Supports a start argument, and `/learn chapter1 problems` or `/learn lec13 problems` delivers the chapter's or deck's computational problems. `grind` drills new-value variants of the pending problem until `grind stop`. Does not grade.'
 ---
 
 Deliver course material question by question using a pre-generated questions file. `/learn` is a delivery engine — it does not generate content or questions, and it does not grade. Content comes from `/generate-questions`; the verdict comes from you.
@@ -32,6 +32,9 @@ R1f. IF ORIGINAL_ARGUMENTS contains a `problems` token, case-insensitively, THEN
 R1f1. IF PROBLEMS = true AND no topic remains after removing the option tokens THEN stop and tell the user: "Name a chapter or a deck: /learn chapter<N> problems or /learn <deck> problems."
 R1f2. IF PROBLEMS = true THEN the topic name shown in R7b and R28a–R28a1 reads `<topic> problems` — `chapter<N> problems` for a chapter, `<DECK ID> problems` for a deck.
      // Example: `/learn lec13 problems` opens with `lec13_dijkstra problems, 5 questions.`
+R1g. IF the topic remaining after R1b and R1f begins, case-insensitively, with `lect` followed by a digit THEN replace that leading `lect` with `lec` before applying R2–R5.
+     // Example: `/learn lect16` → `lec16` → finds `lectures/questions_lec16_bgp.md` through the `questions_lec16_*.md` step of R3d. `lecture16` is not rewritten.
+     // Commentary: matches generate-questions lecture.md L3f, so both skills accept the same deck spellings.
 // Delivery scope
 R1c. IF START = 1 THEN deliver EVERY entry in the loaded file.
 R1c1. IF START > 1 THEN deliver EVERY entry at absolute position START or later and deliver no entry before START.
@@ -114,10 +117,16 @@ R8g1. IF an entry carries diagram fields AND those fields have not been checked 
 R8g2. IF that verifier fails THEN report the exact error and stop delivery without revealing the answer or advancing; retain the pending position.
 R8g3. IF re-displaying a diagram-bearing pending question THEN re-display its question image under R8g.
 R8g4. IF the entry has no diagram fields THEN retain the existing text-only delivery without running a diagram verifier or reading figure assets.
+R8h. IF the `Question` field contains the phrase `fill in the table`, case-insensitively, AND the entry's `Elaboration` contains a markdown table THEN display a blank copy of that table under the level-3 heading `### 📝 Table`, after Teach, any Given block and any Diagram, and before the R8b separator.
+R8h1. A blank copy = the Elaboration table's header row, its separator row, and one row per body row holding only that row's first-column cell; every other cell is empty.
+     // Example: Elaboration row `| 1 | uw | 6,w | | **5,u** | 11,w | ∞ |` → blank row `| 1 | | | | | | |`.
+R8h2. IF R8h applies THEN display no other Elaboration text, and remove `**` bold markers from the first-column cells it keeps.
+R8h3. IF re-displaying a pending question that R8h applies to THEN re-display its blank table.
+R8h4. R8h overrides R11a for the header row and first column of the Elaboration table only.
 R10. Do NOT rewrite, summarize, or add to the Teach field.
 R11. Do NOT display `Type`, `Concept`, `Source quote`, `Tests`, `Audit`, `Check`, `Origin`, `Teach_EN`, or `Question_EN` at any point.
 R11b. R11d is the governing rule and it is a WHITELIST: an entry field not named there is never displayed, whether or not R11 enumerates it.
-R11d. IF delivering a question THEN display only the Teach label, `Teach`, optional `Legend` (inside Teach per R8d, or under the Given label per R8f), optional `Diagram` per R8g, and `Question` per R8–R8f2 and R12k.
+R11d. IF delivering a question THEN display only the Teach label, `Teach`, optional `Legend` (inside Teach per R8d, or under the Given label per R8f), optional `Diagram` per R8g, the optional blank table per R8h, and `Question` per R8–R8f2 and R12k.
 R11d1. IF releasing an answer THEN display only `Answer key`, optional `Elaboration`, and optional `Answer diagram` per R13a and R13a1.
 R11a. Do NOT display the `Answer key` or `Elaboration` field when delivering a question. They are released only under R13a.
 
@@ -153,6 +162,34 @@ R20b. IF a question is pending AND the user's message, after trimming whitespace
 R20c. IF a tangent under R17 is in progress THEN the question stays pending: `next` still releases its answer under R13, and `exit` still ends the session under R12o.
 R20a. IF the user sends a clarifying or follow-up question AND no question is pending THEN answer it fully. Do NOT re-display a question.
 
+// GRIND — repeated practice on new values
+G1. IF a question is pending AND the user's message, after trimming whitespace and ignoring case, is exactly `grind` THEN start GRIND: set GRIND_SOURCE to the pending question, set K = 1, and deliver variant 1 per G3.
+G1a. IF no question is pending AND the user's message is exactly `grind` THEN say "GRIND needs a pending question." and stop.
+G1b. IF GRIND is active AND the user's message is exactly `grind` THEN re-display the pending variant per G3. Do NOT start a second GRIND.
+G2. A variant = a new problem that tests GRIND_SOURCE's `Concept` with the procedure in GRIND_SOURCE's `Teach`, asks for the same quantities as GRIND_SOURCE's `Question` (every part, when it has several), and uses new given values.
+G2a. IF building a variant THEN change at least one given value so the variant differs from GRIND_SOURCE and from every earlier variant in this GRIND run.
+G2b. IF building a variant THEN choose values the procedure accepts: primes for RSA p and q; a Class C mask whose last octet is one of 128, 192, 224, 240, 248, 252; a connected graph; a bit string the division or parity method can process; every range in the Question non-empty and holding at least one valid answer.
+G2c. IF GRIND_SOURCE is a graph problem (Dijkstra, distance vector, Bellman-Ford, RIP) THEN the variant's graph has at most 4 nodes.
+G2d. IF building a variant THEN solve it in full before displaying it: derive the answer and the worked steps with the Teach procedure.
+G2e. IF a variant's answer involves arithmetic, modular arithmetic, binary operations or a graph search THEN verify the answer by running a short computation in a shell before displaying the variant. IF the verified result disagrees with the hand solution THEN discard the variant and build another.
+G2f. IF GRIND_SOURCE carries `Diagram` fields THEN give the variant's figure data as text in its Given block. Do NOT display the source diagram for a variant.
+G2g. IF GRIND_SOURCE carries `Diagram` fields AND is a graph problem per G2c THEN draw the variant's own graph before displaying the variant: run `python3 ~/repos/config/skills/learn/draw_graph.py <OUT>.png <a>-<b>:<cost> ...` with one argument per link, naming the source node first.
+     // Example: `draw_graph.py $SCRATCH/grind/grind1.png u-v:2 u-w:6 v-w:3 w-x:1` draws a 4-node graph with u on the left.
+G2g1. IF G2g writes a figure THEN write it as `grind/grind<K>.png` in the session's scratchpad directory; IF the session lists no scratchpad directory THEN write it as `/tmp/learn-grind/grind<K>.png`.
+G2g2. IF a given distance is a neighbor's estimate rather than a link cost (Bellman-Ford dv(z)) THEN append `~` to its label so the edge is drawn dashed.
+     // Example: `v-z:dv(z)=5~`.
+G2g3. IF G2g writes a figure THEN read the PNG before displaying the variant; IF a cost label is unreadable or sits beside the wrong edge THEN redraw it.
+G2g4. IF draw_graph.py exits non-zero THEN report its error and deliver the variant with its text Given block only.
+G3. Delivering variant K = display `### 📘 Teach`, GRIND_SOURCE's `Teach` verbatim as a blockquote per R8e, a `### 📋 Given` block per R8f2 holding the variant's given values, the G2g figure as an absolute local image path when one was drawn, the R8b separator, then the heading `### 🔁 GRIND <K> — <question text>` with any parts as a bulleted list per R12k3.
+G3a. IF a variant is pending THEN do NOT display its answer before the user sends `next` or `grind stop`.
+G3b. IF GRIND is active AND the user's message is exactly `resume` THEN re-display the pending variant per G3.
+G4. IF a variant is pending AND the user's message is exactly `next` THEN display `**Answer**`, the variant's answer, and its worked steps; then set K = K + 1 and deliver the next variant per G3.
+G5. IF GRIND is active AND the user's message, after trimming whitespace and ignoring case, is exactly `grind stop` THEN display the pending variant's answer and worked steps under `**Answer — GRIND <K>**`, end GRIND, release GRIND_SOURCE's stored answer per R13a, and advance per R19, or finish per R28 when no undelivered position remains.
+G6. IF GRIND is active THEN R12o, R14, R15, R16, R17, R18, R20 and R1e apply to the pending variant as they apply to a pending question.
+G7. G1–G6 override R12m, R13, R19 and R20b while GRIND is active.
+G8. IF GRIND is active THEN do NOT display the R12k position label `Q<p>/<M>` for a variant; K is not a file position.
+     // Commentary: variants are generated in chat and never written to disk, so `start<N>` cannot address them; GRIND_SOURCE keeps its position.
+
 // Wrap up
 R28. IF the final question's answer has been released under R13a AND the R4c index contains no undelivered position THEN display a completion line per R28a and stop.
 R28f. Check the R4c index, not the loaded window, to decide whether questions remain.
@@ -165,7 +202,7 @@ R28b. Do NOT display a score, a correct/total ratio, a list of missed questions,
 R28c. IF the topic was a chapter AND PROBLEMS = false AND `extracted/class/` contains any `*/questions_*.md` lecture files THEN, after the completion line, print one line naming those lecture files as the course's own study lists.
 
 // Catch-all
-R29. IF any condition not covered by R1–R28 (including all lettered sub-rules) arises THEN stop, describe the situation to the user, and ask how to proceed. Do not improvise.
+R29. IF any condition not covered by R1–R28 or G1–G8 (including all lettered sub-rules) arises THEN stop, describe the situation to the user, and ask how to proceed. Do not improvise.
 
 ## Usage
 
@@ -197,6 +234,8 @@ In-session keywords, typed in reply to a pending question:
 next      ← show the pending stored answer, then continue (R13)
 resume    ← show the pending question again after a tangent (R20b)
 exit      ← end the learn session without revealing an answer (R12o)
+grind     ← practice the pending problem's type on new values, one variant at a time (G1)
+grind stop← show the last variant's answer, then the pending question's stored answer, and move on (G5)
 ```
 
 Anything else you type leaves the pending question in place. An attempted answer is not graded; an answer request prompts you to type `next`; a question about the material — or any tangent — is answered without re-showing the pending question, so you can keep asking; type `resume` to see it again (R14, R13c, R17, R20b).

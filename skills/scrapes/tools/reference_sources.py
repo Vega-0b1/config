@@ -41,14 +41,15 @@ class ReferenceHTML(HTMLParser):
         self.content_tag = content_tag
         self.active = not (content_id or content_tag)
         self.found = self.active
-        self.stack: list[tuple[str, bool, bool]] = []
+        self.stack: list[tuple[str, bool, bool, bool]] = []
         self.suppressed = False
         self.pre = 0
         self.parts: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
-        previous = (tag, self.active, self.suppressed)
+        code_block = tag == 'pre' or (tag == 'div' and 'code-block' in (attributes.get('class') or '').split())
+        previous = (tag, self.active, self.suppressed, code_block)
         if (self.content_id and attributes.get('id') == self.content_id) or (self.content_tag and tag == self.content_tag):
             self.active = True
             self.found = True
@@ -57,7 +58,7 @@ class ReferenceHTML(HTMLParser):
             self.stack.append(previous)
         if not self.active or self.suppressed:
             return
-        if tag == 'pre':
+        if code_block:
             self.pre += 1
             self.parts.append('\n```\n')
         elif tag in {'p', 'div', 'tr', 'li', 'dt', 'dd', 'br', 'section', 'table'}:
@@ -71,13 +72,13 @@ class ReferenceHTML(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         if self.active and not self.suppressed:
-            if tag == 'pre' and self.pre:
+            if self.stack and self.stack[-1][0] == tag and self.stack[-1][3] and self.pre:
                 self.pre -= 1
                 self.parts.append('\n```\n')
             elif tag in {'p', 'div', 'tr', 'li', 'dt', 'dd', 'section', 'table', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'}:
                 self.parts.append('\n')
         for index in range(len(self.stack) - 1, -1, -1):
-            opened, active, suppressed = self.stack[index]
+            opened, active, suppressed, _code_block = self.stack[index]
             if opened == tag:
                 self.active, self.suppressed = active, suppressed
                 del self.stack[index:]

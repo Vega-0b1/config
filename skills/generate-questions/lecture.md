@@ -26,6 +26,9 @@ L2c. IF a registered file holds exactly one deck heading THEN its FILE ALIAS is 
 L2d. Do NOT treat a registered file without a deck heading as a deck. Handouts, homework, lab manuals, assignment specs, and code files are never a LECTURE run source.
 
 // Resolving the argument
+L3f. IF the argument begins, case-insensitively, with `lect` followed by a digit THEN replace that leading `lect` with `lec` before applying L3.
+     // Example: `lect16` → `lec16` → matches `lec16_bgp` under L3(c). `lecture16` is not rewritten.
+     // Commentary: L3f runs before L3. A general fuzzy match is excluded because near-identical deck IDs (`lec1`, `lec10`–`lec16`) would let a typo resolve to the wrong deck silently.
 L3.  Match the argument, case-insensitively, against every DECK ID and FILE ALIAS in the registry, in this order, and stop at the first step that matches anything: (a) an exact DECK ID; (b) an exact FILE ALIAS; (c) a DECK ID that begins with `<argument>_`.
      // Example: `lec13` matches `lec13_dijkstra` under (c).
 L3a. IF exactly one deck matches THEN that deck slice is the source.

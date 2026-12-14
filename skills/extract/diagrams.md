@@ -50,6 +50,8 @@ One entry per figure; IDs are unique within the registry. Field continuation lin
 
 For EPUB entries, `Document` and the stage-specific `member` fields replace PDF Page/DPI/crop metadata under D28. Native PNG/JPEG display images match their archive member byte-for-byte. A labeled reconstruction instead uses D31's explicit `redraw` provenance fields and retains the original asset.
 
+For a drawn figure — one generated from an entry's own given values because the source image has no verified entry — `Source` is the class-root-relative `.svg`, `Generator` is the script that wrote it, and `<stage> source SHA256` is the SVG's hash; PDF Page/DPI/crop and EPUB member fields are omitted. The display image is the PNG rendered from that SVG. Example: `extracted/class/lectures/figures/problems_final/figures.md`.
+
 ```text
 #### figure_2_16
 Source: source/book.pdf
